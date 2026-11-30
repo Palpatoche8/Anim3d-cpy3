@@ -44,16 +44,49 @@ void scene_structure::initialize()
 
 	if (std::getenv("ROOFTOP_NO_GUI") != nullptr) // used for automatic screenshots
 		gui.show_gui = false;
+	if (std::getenv("ROOFTOP_CINEMATIC") != nullptr) // start directly with the rising shot (video recording)
+		start_cinematic();
 
 	std::cout << "City: " << city.building_count << " buildings, cape: " << cape.x.size()
 		<< " particles / " << cape.constraints.size() << " constraints" << std::endl;
 }
 
+// Default shot: low 3/4 back view, the silhouette stands out against the sky, the city below
+static vec3 const default_eye = {-3.1f, -3.9f, 1.05f};
+static vec3 const default_target_offset = {0.45f, 0.1f, 1.55f}; // relative to the hero's feet
+
 void scene_structure::reset_camera()
 {
+	camera.cinematic.active = false;
 	camera.mode = camera_rig::mode_type::orbit;
-	// Low 3/4 back view: the silhouette stands out against the sky, the city below
-	camera.look_at({-3.1f, -3.9f, 1.05f}, rooftop.stand_point + vec3{0.45f, 0.1f, 1.55f});
+	camera.look_at(default_eye, rooftop.stand_point + default_target_offset);
+}
+
+void scene_structure::start_cinematic()
+{
+	vec3 const hero = rooftop.stand_point;
+	vec3 const look_at_hero = hero + vec3{0.2f, 0.0f, 1.4f};
+	// 1. street level, in front of the facade, looking up at the tiny silhouette 60 m above
+	// 2. halfway up the facade (keeps the curve from overshooting above the roof)
+	// 3. just above the ledge, in front of the building (x > 0: the path never crosses the wall)
+	// 4. default shot behind the hero
+	camera.start_cinematic(
+		{ {16.0f, -20.0f, -55.0f}, {9.0f, -11.0f, -10.0f}, {5.0f, -6.5f, 2.2f}, default_eye },
+		{ look_at_hero, look_at_hero, look_at_hero, hero + default_target_offset },
+		gui.cinematic_duration);
+	if (gui.cinematic_hide_gui && gui.show_gui) {
+		gui.show_gui = false;
+		gui_hidden_by_cinematic = true;
+	}
+}
+
+void scene_structure::stop_cinematic()
+{
+	camera.cinematic.active = false;
+	if (gui_hidden_by_cinematic) {
+		gui.show_gui = true;
+		gui_hidden_by_cinematic = false;
+	}
 }
 
 void scene_structure::reset_simulation()
@@ -68,6 +101,11 @@ void scene_structure::display_frame()
 	float const dt = std::min(inputs.time_interval, 0.1f) * gui.time_scale;
 
 	// Camera and environment
+	if (camera.update_cinematic(inputs.time_interval)) { // the move just ended
+		if (gui.cinematic_lightning)
+			lightning.trigger(camera.position(), camera.forward());
+		stop_cinematic();
+	}
 	camera.update(inputs, inputs.time_interval);
 	environment.camera_view = camera.matrix_view();
 	environment.camera_position = camera.position();
@@ -138,7 +176,7 @@ void scene_structure::display_frame()
 
 void scene_structure::display_gui()
 {
-	ImGui::Text("L: lightning  P: pause  R: reset cape  TAB: camera mode  H: hide GUI");
+	ImGui::Text("L: lightning  P: pause  R: reset cape  TAB: camera mode  H: hide GUI  K: rising shot");
 	ImGui::Spacing();
 
 	ImGui::Text("Frame %.1f ms | cape %.1f | rain %.1f | draw %.1f", perf.frame, perf.cape, perf.rain, perf.render);
@@ -197,6 +235,16 @@ void scene_structure::display_gui()
 		ImGui::SliderFloat("Rain wind influence", &rain.wind_influence, 0.0f, 1.5f);
 	}
 
+	if (ImGui::CollapsingHeader("Cinematic", ImGuiTreeNodeFlags_DefaultOpen)) {
+		if (ImGui::Button(camera.cinematic.active ? "Stop" : "Rise from the street (K)")) {
+			if (camera.cinematic.active) stop_cinematic();
+			else start_cinematic();
+		}
+		ImGui::SliderFloat("Duration (s)", &gui.cinematic_duration, 3.0f, 30.0f);
+		ImGui::Checkbox("Lightning on arrival", &gui.cinematic_lightning);
+		ImGui::Checkbox("Hide GUI during the shot", &gui.cinematic_hide_gui);
+	}
+
 	if (ImGui::CollapsingHeader("Camera & atmosphere")) {
 		int mode = camera.mode == camera_rig::mode_type::orbit ? 0 : 1;
 		if (ImGui::RadioButton("Orbit", mode == 0)) camera.set_mode(camera_rig::mode_type::orbit);
@@ -204,6 +252,9 @@ void scene_structure::display_gui()
 		if (ImGui::RadioButton("Free (WASD/ZQSD)", mode == 1)) camera.set_mode(camera_rig::mode_type::free);
 		if (ImGui::Button("Reset camera"))
 			reset_camera();
+		float h = camera.height();
+		if (ImGui::SliderFloat("Height (m)", &h, -58.0f, 60.0f))
+			camera.move_vertical(h - camera.height());
 		ImGui::SliderFloat("Fog density", &environment.fog_density, 0.0f, 0.03f, "%.4f");
 		ImGui::ColorEdit3("Moon color", &environment.moon_color.x);
 		ImGui::ColorEdit3("Fog color", &environment.fog_color.x);
@@ -237,6 +288,10 @@ void scene_structure::keyboard_event()
 		reset_simulation();
 	if (last.is_pressed(GLFW_KEY_H))
 		gui.show_gui = !gui.show_gui;
+	if (last.is_pressed(GLFW_KEY_K)) {
+		if (camera.cinematic.active) stop_cinematic();
+		else start_cinematic();
+	}
 	if (last.is_pressed(GLFW_KEY_TAB))
 		camera.set_mode(camera.mode == camera_rig::mode_type::orbit ? camera_rig::mode_type::free : camera_rig::mode_type::orbit);
 }

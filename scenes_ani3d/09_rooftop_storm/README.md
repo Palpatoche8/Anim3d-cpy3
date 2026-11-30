@@ -27,13 +27,18 @@ Compiler en Release / RelWithDebInfo : la simulation de la cape est nettement pl
 | Clic droit + glisser / molette | zoom (mode orbite) / vitesse (mode libre) |
 | Ctrl + clic gauche + glisser | déplacer la cible (mode orbite) |
 | W A S D (= Z Q S D en AZERTY), flèches | se déplacer (mode libre) ou déplacer la cible (orbite) |
-| E / Espace, C | monter / descendre ; Shift = plus rapide |
+| E / Espace / Page Haut, C / Page Bas | monter / descendre la caméra ; Shift = plus rapide (aussi : curseur « Height » dans le panneau) |
+| K | plan cinématique : la caméra monte depuis la rue jusqu'au personnage (re-appuyer pour arrêter) |
 | TAB | basculer entre caméra orbitale et caméra libre |
 | L | déclencher un éclair |
 | P | pause / reprise de la simulation |
 | R | réinitialiser la cape |
 | H | masquer / afficher l'interface |
 | Shift + F | plein écran |
+
+Pour enregistrer une vidéo de présentation, `ROOFTOP_CINEMATIC=1` lance directement le plan de montée au démarrage
+(PowerShell : `$env:ROOFTOP_CINEMATIC=1; ..\project.exe`). La durée, l'éclair à l'arrivée et le masquage de
+l'interface se règlent dans la section « Cinematic » du panneau.
 
 ## Architecture
 

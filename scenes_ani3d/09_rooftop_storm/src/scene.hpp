@@ -18,6 +18,10 @@ struct gui_parameters {
 	bool display_colliders = false;
 	bool display_rain = true;
 	float time_scale = 1.0f;
+	// Cinematic "rise from the street"
+	float cinematic_duration = 9.0f;
+	bool cinematic_lightning = true; // lightning strike when the camera arrives
+	bool cinematic_hide_gui = true;
 };
 
 // Rooftop storm scene: a caped vigilante on the edge of a roof, above the city, in a thunderstorm.
@@ -58,6 +62,9 @@ struct scene_structure : cgp::scene_inputs_generic {
 	void display_gui();
 	void reset_simulation();
 	void reset_camera();
+	void start_cinematic(); // camera rising from the street up to the hero
+	void stop_cinematic();
+	bool gui_hidden_by_cinematic = false;
 
 	void mouse_move_event();
 	void mouse_click_event();
