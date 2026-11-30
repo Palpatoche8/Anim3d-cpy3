@@ -1,7 +1,9 @@
 #include "application.hpp"
 #include "scene.hpp"
 
+#include <chrono>
 #include <stdexcept>
+#include <thread>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -64,7 +66,14 @@ void application_structure::start_loop()
         animation_loop();
 
         if (project::fps_limiting) {
-            while (glfwGetTime() < lasttime + 1.0 / project::fps_max) {
+            // Sleep instead of busy-waiting: leaves the CPU free for other programs
+            // (screen recorders in particular). Only the last ~2 ms are spent spinning, for precision.
+            double const next = lasttime + 1.0 / project::fps_max;
+            double remaining = next - glfwGetTime();
+            if (remaining > 0.002)
+                std::this_thread::sleep_for(std::chrono::duration<double>(remaining - 0.002));
+            while (glfwGetTime() < next) {
+                std::this_thread::yield();
             }
             lasttime = glfwGetTime();
         }
