@@ -56,7 +56,7 @@ mat4 camera_rig::matrix_view() const
 
 void camera_rig::mouse_move(input_devices const& inputs)
 {
-	if (inputs.mouse.on_gui)
+	if (inputs.mouse.on_gui || cinematic.active)
 		return;
 	vec2 const dp = inputs.mouse.position.current - inputs.mouse.position.previous;
 	bool const left = inputs.mouse.click.left;
@@ -90,7 +90,7 @@ void camera_rig::mouse_scroll(float scroll)
 void camera_rig::update(input_devices const& inputs, float dt)
 {
 	auto const& k = inputs.keyboard;
-	if (k.ctrl) // Ctrl is used for GUI-free shortcuts, ignore motion
+	if (k.ctrl || cinematic.active) // Ctrl is used for GUI-free shortcuts, ignore motion
 		return;
 
 	vec3 const f = forward();
@@ -103,8 +103,8 @@ void camera_rig::update(input_devices const& inputs, float dt)
 	if (k.is_pressed(GLFW_KEY_S) || k.down)  move -= flat_f;
 	if (k.is_pressed(GLFW_KEY_D) || k.right) move += r;
 	if (k.is_pressed(GLFW_KEY_A) || k.left)  move -= r;
-	if (k.is_pressed(GLFW_KEY_E) || k.is_pressed(GLFW_KEY_SPACE))         move.z += 1;
-	if (k.is_pressed(GLFW_KEY_C))                                        move.z -= 1;
+	if (k.is_pressed(GLFW_KEY_E) || k.is_pressed(GLFW_KEY_SPACE) || k.is_pressed(GLFW_KEY_PAGE_UP)) move.z += 1;
+	if (k.is_pressed(GLFW_KEY_C) || k.is_pressed(GLFW_KEY_PAGE_DOWN))                               move.z -= 1;
 
 	if (norm(move) < 1e-4f)
 		return;
@@ -114,4 +114,60 @@ void camera_rig::update(input_devices const& inputs, float dt)
 		free_position += delta;
 	else
 		target += delta;
+}
+
+void camera_rig::move_vertical(float dz)
+{
+	if (mode == mode_type::free)
+		free_position.z += dz;
+	else
+		target.z += dz;
+}
+
+float camera_rig::height() const
+{
+	return mode == mode_type::free ? free_position.z : target.z;
+}
+
+// Catmull-Rom curve through the keys, s in [0,1] (end points duplicated)
+static vec3 catmull_rom(std::vector<vec3> const& k, float s)
+{
+	int const n = int(k.size());
+	if (n == 1)
+		return k[0];
+	float const u = std::clamp(s, 0.0f, 1.0f) * (n - 1);
+	int const i = std::min(int(u), n - 2);
+	float const t = u - i;
+	vec3 const& p1 = k[i];
+	vec3 const& p2 = k[i + 1];
+	vec3 const& p0 = i > 0 ? k[i - 1] : p1;
+	vec3 const& p3 = i + 2 < n ? k[i + 2] : p2;
+	float const t2 = t * t, t3 = t2 * t;
+	return 0.5f * (2.0f * p1 + t * (p2 - p0) + t2 * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) + t3 * (3.0f * p1 - p0 - 3.0f * p2 + p3));
+}
+
+void camera_rig::start_cinematic(std::vector<vec3> const& eye_keys, std::vector<vec3> const& target_keys, float duration)
+{
+	cinematic.eye_keys = eye_keys;
+	cinematic.target_keys = target_keys;
+	cinematic.duration = std::max(duration, 0.1f);
+	cinematic.time = 0.0f;
+	cinematic.active = !eye_keys.empty() && !target_keys.empty();
+	mode = mode_type::orbit;
+	update_cinematic(0.0f);
+}
+
+bool camera_rig::update_cinematic(float dt)
+{
+	if (!cinematic.active)
+		return false;
+	cinematic.time += dt;
+	float const s = std::clamp(cinematic.time / cinematic.duration, 0.0f, 1.0f);
+	float const e = s * s * (3.0f - 2.0f * s); // smoothstep: soft start and soft arrival
+	look_at(catmull_rom(cinematic.eye_keys, e), catmull_rom(cinematic.target_keys, e));
+	if (s >= 1.0f) {
+		cinematic.active = false;
+		return true;
+	}
+	return false;
 }
